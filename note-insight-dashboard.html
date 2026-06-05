@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>note インサイト分析ダッシュボード</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    /* ── CSS Variables ── */
+    :root {
+      --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9;
+      --border: #e2e8f0; --text: #1e293b; --text-2: #64748b; --text-3: #94a3b8;
+      --blue: #3b82f6; --blue-bg: #dbeafe;
+      --green: #10b981; --green-bg: #d1fae5;
+      --orange: #f59e0b; --orange-bg: #fef3c7;
+      --red: #ef4444;
+      --shadow: 0 1px 4px rgba(0,0,0,.08), 0 0 0 1px rgba(0,0,0,.04);
+      --r: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --surface: #1e293b; --surface-2: #0f172a;
+        --border: #334155; --text: #f1f5f9; --text-2: #94a3b8; --text-3: #475569;
+        --blue-bg: #1e3a5f; --green-bg: #064e3b; --orange-bg: #451a03;
+        --shadow: 0 1px 4px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.04);
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+                   "Noto Sans JP", "Yu Gothic", sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      font-size: 14px; line-height: 1.5;
+    }
+    .container { max-width: 1160px; margin: 0 auto; padding: 28px 16px 72px; }
+
+    /* ── Header ── */
+    header { margin-bottom: 28px; }
+    .header-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .header-icon { font-size: 1.5rem; }
+    h1 { font-size: 1.35rem; font-weight: 700; }
+    h1 .accent { color: var(--blue); }
+    .subtitle { font-size: 0.8rem; color: var(--text-2); }
+
+    /* ── Upload zone ── */
+    .upload-zone {
+      border: 2px dashed var(--border); border-radius: var(--r);
+      padding: 36px 24px; text-align: center; cursor: pointer;
+      background: var(--surface); transition: border-color .18s, background .18s;
+      margin-bottom: 16px; user-select: none;
+    }
+    .upload-zone:hover, .upload-zone.drag-over { border-color: var(--blue); background: var(--blue-bg); }
+    .upload-icon { font-size: 2.2rem; margin-bottom: 8px; }
+    .upload-primary { font-size: 0.9rem; color: var(--text-2); margin-bottom: 4px; }
+    .upload-hint { font-size: 0.75rem; color: var(--text-3); }
+    #fileInput { display: none; }
+
+    /* ── Week tags ── */
+    .weeks-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 24px; }
+    .weeks-label { font-size: 0.72rem; color: var(--text-3); font-weight: 500; }
+    .week-tag {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--blue-bg); color: var(--blue);
+      padding: 4px 10px 4px 12px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 600;
+    }
+    .week-tag .x-btn {
+      all: unset; cursor: pointer; font-size: 1rem; line-height: 1;
+      opacity: .6; transition: opacity .15s;
+    }
+    .week-tag .x-btn:hover { opacity: 1; }
+
+    /* ── Period tab bar ── */
+    .period-bar {
+      display: inline-flex; background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 3px; gap: 2px; margin-bottom: 22px;
+    }
+    .period-tab {
+      all: unset; cursor: pointer; padding: 7px 22px;
+      border-radius: 7px; font-size: 0.83rem; font-weight: 600;
+      color: var(--text-2); transition: background .15s, color .15s;
+    }
+    .period-tab:hover { color: var(--text); }
+    .period-tab.active { background: var(--surface); color: var(--blue); box-shadow: var(--shadow); }
+
+    /* ── Metrics ── */
+    .metrics-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; margin-bottom: 28px; }
+    @media (max-width: 580px) { .metrics-grid { grid-template-columns: 1fr; } }
+    .metric-card {
+      background: var(--surface); border-radius: var(--r);
+      padding: 20px 20px 16px; box-shadow: var(--shadow); border: 1px solid var(--border);
+    }
+    .metric-icon { font-size: 1.1rem; margin-bottom: 6px; display: block; }
+    .metric-label { font-size: 0.72rem; color: var(--text-2); font-weight: 500; margin-bottom: 6px; }
+    .metric-value { font-size: 2rem; font-weight: 700; line-height: 1; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+    .card-views    .metric-value { color: var(--blue); }
+    .card-likes    .metric-value { color: var(--green); }
+    .card-comments .metric-value { color: var(--orange); }
+    .metric-diff { font-size: 0.78rem; font-weight: 600; min-height: 1.2em; }
+    .diff-up   { color: var(--green); }
+    .diff-down { color: var(--red); }
+    .diff-flat { color: var(--text-3); }
+
+    /* ── Section title ── */
+    .section-title {
+      font-size: 0.9rem; font-weight: 700; color: var(--text);
+      margin-bottom: 14px; padding-bottom: 8px; border-bottom: 2px solid var(--border);
+    }
+
+    /* ── Chart cards ── */
+    .charts-section, .art-section { margin-bottom: 32px; }
+    .charts-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 14px; }
+    @media (max-width: 680px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-card {
+      background: var(--surface); border-radius: var(--r);
+      padding: 18px 16px 14px; box-shadow: var(--shadow); border: 1px solid var(--border);
+    }
+    .chart-subtitle { font-size: 0.78rem; font-weight: 600; color: var(--text-2); margin-bottom: 10px; }
+    .chart-wrap { position: relative; height: 210px; }
+
+    /* ── Nudge message ── */
+    .nudge-msg {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--r);
+      padding: 36px 20px; text-align: center; color: var(--text-3); font-size: 0.85rem;
+    }
+    .nudge-icon { font-size: 1.8rem; display: block; margin-bottom: 8px; }
+
+    /* ── Table ── */
+    .table-section { margin-bottom: 32px; }
+    .table-outer { background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    thead { background: var(--surface-2); }
+    th { padding: 10px 14px; text-align: left; font-size: 0.7rem; font-weight: 700; color: var(--text-2); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+    th.r { text-align: right; }
+    td { padding: 11px 14px; border-top: 1px solid var(--border); vertical-align: middle; }
+    td.r { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    td.c-views    { color: var(--blue); }
+    td.c-likes    { color: var(--green); }
+    td.c-comments { color: var(--orange); }
+    tbody tr:hover td { background: var(--surface-2); }
+    .art-title { max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+    @media (max-width: 500px) { .art-title { max-width: 140px; } }
+    .art-link { color: var(--blue); text-decoration: none; font-size: 0.72rem; opacity: .8; transition: opacity .15s; }
+    .art-link:hover { opacity: 1; text-decoration: underline; }
+    .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 0.7rem; font-weight: 700; background: var(--surface-2); color: var(--text-2); }
+    .rank-1 { background: #fbbf24; color: #78350f; }
+    .rank-2 { background: #94a3b8; color: #1e293b; }
+    .rank-3 { background: #c07840; color: #fff; }
+
+    /* ── Article detail section ── */
+    .art-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+    .art-select-wrap { flex: 1; min-width: 200px; }
+    .art-select-label { display: block; font-size: 0.72rem; font-weight: 600; color: var(--text-2); margin-bottom: 5px; }
+    .art-select {
+      width: 100%; padding: 8px 34px 8px 12px;
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      font-size: 0.82rem; font-family: inherit;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center;
+      cursor: pointer;
+    }
+    .art-select:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+    .art-period-bar {
+      display: inline-flex; background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 3px; gap: 2px; flex-shrink: 0;
+    }
+    .art-period-tab {
+      all: unset; cursor: pointer; padding: 5px 14px;
+      border-radius: 6px; font-size: 0.8rem; font-weight: 600;
+      color: var(--text-2); transition: background .15s, color .15s;
+    }
+    .art-period-tab:hover { color: var(--text); }
+    .art-period-tab.active { background: var(--surface); color: var(--blue); box-shadow: var(--shadow); }
+
+    /* ── Empty state ── */
+    #emptyState { text-align: center; padding: 64px 20px; color: var(--text-3); }
+    .empty-icon { font-size: 3rem; display: block; margin-bottom: 12px; }
+    .empty-text { font-size: 1rem; color: var(--text-2); margin-bottom: 6px; }
+    .empty-hint { font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="header-row">
+      <span class="header-icon">📝</span>
+      <h1>note <span class="accent">インサイト</span> 分析ダッシュボード</h1>
+    </div>
+    <p class="subtitle">週次CSVをアップロードして閲覧数・スキ数・コメント数を週次／月次で可視化します</p>
+  </header>
+
+  <!-- Upload -->
+  <div class="upload-zone" id="uploadZone" role="button" tabindex="0" aria-label="CSVファイルをアップロード">
+    <div class="upload-icon">☁️</div>
+    <p class="upload-primary">ここにCSVファイルをドロップ、またはクリックして選択</p>
+    <p class="upload-hint">note_dashboard_YYYYMMDD-MMDD.csv 形式 ／ 複数ファイル同時可</p>
+    <input type="file" id="fileInput" accept=".csv" multiple>
+  </div>
+
+  <!-- Week tags -->
+  <div class="weeks-wrap" id="weeksWrap"></div>
+
+  <!-- Empty -->
+  <div id="emptyState">
+    <span class="empty-icon">📂</span>
+    <p class="empty-text">CSVファイルをアップロードしてください</p>
+    <p class="empty-hint">noteダッシュボードからエクスポートした週次CSVに対応しています</p>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboard" style="display:none">
+
+    <!-- Period toggle -->
+    <div class="period-bar">
+      <button class="period-tab active" data-period="weekly">週次</button>
+      <button class="period-tab" data-period="monthly">月次（4週）</button>
+    </div>
+
+    <!-- Metrics -->
+    <div class="metrics-grid">
+      <div class="metric-card card-views">
+        <span class="metric-icon">👁</span>
+        <div class="metric-label" id="labelViews">合計ビュー数（最新週）</div>
+        <div class="metric-value" id="valViews">0</div>
+        <div class="metric-diff" id="diffViews"></div>
+      </div>
+      <div class="metric-card card-likes">
+        <span class="metric-icon">💚</span>
+        <div class="metric-label" id="labelLikes">合計スキ数（最新週）</div>
+        <div class="metric-value" id="valLikes">0</div>
+        <div class="metric-diff" id="diffLikes"></div>
+      </div>
+      <div class="metric-card card-comments">
+        <span class="metric-icon">💬</span>
+        <div class="metric-label" id="labelComments">合計コメント数（最新週）</div>
+        <div class="metric-value" id="valComments">0</div>
+        <div class="metric-diff" id="diffComments"></div>
+      </div>
+    </div>
+
+    <!-- Trend charts -->
+    <div class="charts-section">
+      <div class="section-title" id="trendTitle">週次トレンド</div>
+      <div id="chartsArea"></div>
+    </div>
+
+    <!-- Article table -->
+    <div class="table-section">
+      <div class="section-title" id="tableTitle">記事別パフォーマンス（最新週・ビュー数順 TOP10）</div>
+      <div class="table-outer">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px">#</th>
+                <th>記事</th>
+                <th class="r">ビュー</th>
+                <th class="r">スキ</th>
+                <th class="r">コメント</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Article detail (shown when ≥2 weeks) -->
+    <div class="art-section" id="articleSection" style="display:none">
+      <div class="section-title">記事別推移グラフ</div>
+      <div class="art-controls">
+        <div class="art-select-wrap">
+          <label class="art-select-label" for="artSelect">記事を選択（全期間ビュー数合計の降順）</label>
+          <select id="artSelect"></select>
+        </div>
+        <div class="art-period-bar">
+          <button class="art-period-tab active" data-art-period="weekly">週次</button>
+          <button class="art-period-tab" data-art-period="monthly">月次（4週）</button>
+        </div>
+      </div>
+      <div id="artChartsArea"></div>
+    </div>
+
+  </div><!-- /dashboard -->
+</div><!-- /container -->
+
+<script>
+'use strict';
+
+// ─────────────────────────────────
+// State
+// ─────────────────────────────────
+/** @type {Array<{filename:string,label:string,sortKey:string,data:Array<{title:string,url:string,views:number,comments:number,likes:number}>}>} */
+const weeks = [];
+
+let activePeriod    = 'weekly';   // 'weekly' | 'monthly'
+let selectedArtUrl  = null;
+let activeArtPeriod = 'weekly';   // 'weekly' | 'monthly'
+
+const C = { trendView: null, trendEngage: null, artView: null, artEngage: null };
+
+// ─────────────────────────────────
+// Utilities
+// ─────────────────────────────────
+const esc = s => String(s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+const sumKey = (arr, k) => arr.reduce((a, r) => a + r[k], 0);
+const isDark = () => window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+// ─────────────────────────────────
+// CSV parser  (BOM, CRLF, quoted)
+// ─────────────────────────────────
+function parseCSV(raw) {
+  if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+  const lines = raw.replace(/\r\n/g,'\n').replace(/\r/g,'\n').trim().split('\n');
+  const records = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const cells = []; let cell = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (c === '"') { if (inQ && line[i+1]==='"') { cell+='"'; i++; } else inQ=!inQ; }
+      else if (c===',' && !inQ) { cells.push(cell); cell=''; }
+      else cell += c;
+    }
+    cells.push(cell);
+    records.push(cells.map(s => s.trim()));
+  }
+  const rows = [];
+  for (let i = 1; i < records.length; i++) {
+    const [title, url, views, comments, likes] = records[i];
+    if (!title || title === 'タイトル') continue;
+    rows.push({
+      title, url,
+      views:    parseInt(views,    10) || 0,
+      comments: parseInt(comments, 10) || 0,
+      likes:    parseInt(likes,    10) || 0,
+    });
+  }
+  return rows;
+}
+
+// ─────────────────────────────────
+// Week label from filename
+// ─────────────────────────────────
+function weekInfoFromFilename(name) {
+  // Pattern: YYYYMMDD-YYYYMMDD
+  let m = name.match(/(\d{4})(\d{2})(\d{2})-(\d{4})(\d{2})(\d{2})/);
+  if (m) {
+    const [,,,, ey, em, ed] = m;
+    return { label: `${ey}/${em}/${ed}週`, sortKey: `${ey}${em}${ed}` };
+  }
+  // Pattern: YYYYMMDD-MMDD  (standard note export)
+  m = name.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);
+  if (m) {
+    const sy = m[1], smInt = parseInt(m[2]), em = m[4], ed = m[5];
+    const ey = parseInt(em) < smInt ? String(parseInt(sy) + 1) : sy;
+    return { label: `${ey}/${em}/${ed}週`, sortKey: `${ey}${em}${ed}` };
+  }
+  const bare = name.replace(/\.csv$/i, '');
+  return { label: bare, sortKey: bare };
+}
+
+// ─────────────────────────────────
+// Monthly grouping (4 weeks each)
+// ─────────────────────────────────
+function computeMonths() {
+  const months = [];
+  for (let i = 0; i < weeks.length; i += 4) {
+    const chunk = weeks.slice(i, i + 4);
+    const first = chunk[0];
+    const last  = chunk[chunk.length - 1];
+
+    // Short date labels: strip year prefix and '週'
+    const shorten = lbl => lbl.replace(/^\d{4}\//, '').replace('週', '');
+    const label = chunk.length === 1
+      ? shorten(last.label)
+      : `${shorten(first.label)}〜${shorten(last.label)}`;
+
+    // Aggregate article data across the chunk by URL
+    const byUrl = new Map();
+    for (const w of chunk) {
+      for (const r of w.data) {
+        if (!byUrl.has(r.url)) byUrl.set(r.url, { title: r.title, url: r.url, views: 0, likes: 0, comments: 0 });
+        const e = byUrl.get(r.url);
+        e.views += r.views; e.likes += r.likes; e.comments += r.comments;
+      }
+    }
+    months.push({ label, data: [...byUrl.values()] });
+  }
+  return months;
+}
+
+// ─────────────────────────────────
+// Article helpers
+// ─────────────────────────────────
+function getAllArticlesSorted() {
+  const map = new Map();
+  for (const w of weeks) {
+    for (const r of w.data) {
+      if (!map.has(r.url)) map.set(r.url, { title: r.title, url: r.url, totalViews: 0 });
+      map.get(r.url).totalViews += r.views;
+    }
+  }
+  return [...map.values()].sort((a, b) => b.totalViews - a.totalViews);
+}
+
+function getArticlePoints(url, period) {
+  if (period === 'weekly') {
+    return weeks.map(w => {
+      const r = w.data.find(d => d.url === url);
+      return { label: w.label, views: r?.views||0, likes: r?.likes||0, comments: r?.comments||0 };
+    });
+  }
+  return computeMonths().map(m => {
+    const r = m.data.find(d => d.url === url);
+    return { label: m.label, views: r?.views||0, likes: r?.likes||0, comments: r?.comments||0 };
+  });
+}
+
+// ─────────────────────────────────
+// File ingestion
+// ─────────────────────────────────
+function readFile(f) {
+  return new Promise(res => { const fr = new FileReader(); fr.onload = e => res(e.target.result); fr.readAsText(f, 'UTF-8'); });
+}
+
+async function ingestFiles(fileList) {
+  for (const file of fileList) {
+    if (!file.name.toLowerCase().endsWith('.csv')) continue;
+    const raw  = await readFile(file);
+    const data = parseCSV(raw);
+    const { label, sortKey } = weekInfoFromFilename(file.name);
+    const entry = { filename: file.name, label, sortKey, data };
+    const idx = weeks.findIndex(w => w.filename === file.name);
+    if (idx >= 0) weeks[idx] = entry; else weeks.push(entry);
+  }
+  weeks.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  renderAll();
+}
+
+function deleteWeek(filename) {
+  const i = weeks.findIndex(w => w.filename === filename);
+  if (i >= 0) weeks.splice(i, 1);
+  renderAll();
+}
+
+// ─────────────────────────────────
+// Chart helpers
+// ─────────────────────────────────
+const COLORS = {
+  views:    { border: '#3b82f6', bg: 'rgba(59,130,246,0.10)' },
+  likes:    { border: '#10b981', bg: 'rgba(16,185,129,0.10)' },
+  comments: { border: '#f59e0b', bg: 'rgba(245,158,11,0.10)' },
+};
+
+function baseOpts() {
+  const dark = isDark();
+  const gc = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.06)';
+  const tc = dark ? '#94a3b8' : '#64748b';
+  const lc = dark ? '#f1f5f9' : '#1e293b';
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: lc, font: { size: 11 }, boxWidth: 10, padding: 12 } } },
+    scales: {
+      x: { grid: { color: gc }, ticks: { color: tc, font: { size: 11 }, maxRotation: 38 } },
+      y: { grid: { color: gc }, ticks: { color: tc, font: { size: 11 } }, beginAtZero: true }
+    }
+  };
+}
+
+function ds(label, data, colorKey) {
+  const { border, bg } = COLORS[colorKey];
+  return { label, data, borderColor: border, backgroundColor: bg, pointBackgroundColor: border, pointRadius: 4, tension: 0.35, fill: true };
+}
+
+function mkViewChart(id, labels, views) {
+  return new Chart(document.getElementById(id), {
+    type: 'line',
+    data: { labels, datasets: [ds('ビュー', views, 'views')] },
+    options: baseOpts(),
+  });
+}
+
+function mkEngageChart(id, labels, likes, comments) {
+  return new Chart(document.getElementById(id), {
+    type: 'line',
+    data: { labels, datasets: [ds('スキ', likes, 'likes'), ds('コメント', comments, 'comments')] },
+    options: baseOpts(),
+  });
+}
+
+function killCharts(keys) {
+  for (const k of keys) { if (C[k]) { C[k].destroy(); C[k] = null; } }
+}
+
+// ─────────────────────────────────
+// Render helpers
+// ─────────────────────────────────
+function getPeriods(p) {
+  return p === 'weekly'
+    ? weeks.map(w => ({ label: w.label, data: w.data }))
+    : computeMonths();
+}
+
+function applyDiff(id, d, suffix) {
+  const el = document.getElementById(id);
+  if (d > 0)      { el.textContent = `▲ +${d.toLocaleString()} ${suffix}`; el.className = 'metric-diff diff-up'; }
+  else if (d < 0) { el.textContent = `▼ ${d.toLocaleString()} ${suffix}`;  el.className = 'metric-diff diff-down'; }
+  else            { el.textContent = '― 変化なし';                          el.className = 'metric-diff diff-flat'; }
+}
+
+function nudge(msg) {
+  return `<div class="nudge-msg"><span class="nudge-icon">📈</span>${msg}</div>`;
+}
+
+function chartsHtml(viewId, engageId) {
+  return `
+    <div class="charts-grid">
+      <div class="chart-card"><div class="chart-subtitle">ビュー推移</div><div class="chart-wrap"><canvas id="${viewId}"></canvas></div></div>
+      <div class="chart-card"><div class="chart-subtitle">スキ・コメント推移</div><div class="chart-wrap"><canvas id="${engageId}"></canvas></div></div>
+    </div>`;
+}
+
+// ─────────────────────────────────
+// Render: all
+// ─────────────────────────────────
+function renderAll() {
+  renderTags();
+  const has = weeks.length > 0;
+  document.getElementById('emptyState').style.display = has ? 'none' : '';
+  document.getElementById('dashboard').style.display  = has ? ''     : 'none';
+  if (!has) { killCharts(['trendView','trendEngage','artView','artEngage']); return; }
+  renderMetrics();
+  renderTrendCharts();
+  renderTable();
+  renderArticleSection();
+}
+
+// ─────────────────────────────────
+// Render: week tags
+// ─────────────────────────────────
+function renderTags() {
+  const wrap = document.getElementById('weeksWrap');
+  if (!weeks.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = '<span class="weeks-label">読み込み済み：</span>' +
+    weeks.map(w =>
+      `<span class="week-tag">${esc(w.label)}<button class="x-btn" data-fn="${esc(w.filename)}" title="削除">×</button></span>`
+    ).join('');
+}
+
+// ─────────────────────────────────
+// Render: metrics
+// ─────────────────────────────────
+function renderMetrics() {
+  const periods = getPeriods(activePeriod);
+  const latest  = periods[periods.length - 1];
+  const prev    = periods.length >= 2 ? periods[periods.length - 2] : null;
+
+  const lv = sumKey(latest.data, 'views');
+  const ll = sumKey(latest.data, 'likes');
+  const lc = sumKey(latest.data, 'comments');
+
+  document.getElementById('valViews').textContent    = lv.toLocaleString();
+  document.getElementById('valLikes').textContent    = ll.toLocaleString();
+  document.getElementById('valComments').textContent = lc.toLocaleString();
+
+  const sfx = activePeriod === 'weekly' ? '（最新週）' : '（最新4週）';
+  document.getElementById('labelViews').textContent    = '合計ビュー数' + sfx;
+  document.getElementById('labelLikes').textContent    = '合計スキ数' + sfx;
+  document.getElementById('labelComments').textContent = '合計コメント数' + sfx;
+
+  const cmpSfx = activePeriod === 'weekly' ? '前週比' : '前期比';
+  if (prev) {
+    applyDiff('diffViews',    lv - sumKey(prev.data, 'views'),    cmpSfx);
+    applyDiff('diffLikes',    ll - sumKey(prev.data, 'likes'),    cmpSfx);
+    applyDiff('diffComments', lc - sumKey(prev.data, 'comments'), cmpSfx);
+  } else {
+    ['diffViews','diffLikes','diffComments'].forEach(id => {
+      const el = document.getElementById(id); el.textContent = ''; el.className = 'metric-diff';
+    });
+  }
+}
+
+// ─────────────────────────────────
+// Render: trend charts
+// ─────────────────────────────────
+function renderTrendCharts() {
+  const periods = getPeriods(activePeriod);
+  document.getElementById('trendTitle').textContent =
+    activePeriod === 'weekly' ? '週次トレンド' : '月次トレンド（4週集計）';
+
+  const area = document.getElementById('chartsArea');
+  killCharts(['trendView','trendEngage']);
+
+  if (periods.length < 2) {
+    area.innerHTML = nudge(
+      activePeriod === 'weekly'
+        ? 'もう1週分アップロードするとグラフが表示されます'
+        : '2ヶ月分（合計5週以上）のデータがあると月次グラフが表示されます'
+    );
+    return;
+  }
+
+  area.innerHTML = chartsHtml('cvTrendView', 'cvTrendEngage');
+
+  const labels   = periods.map(p => p.label);
+  const views    = periods.map(p => sumKey(p.data, 'views'));
+  const likes    = periods.map(p => sumKey(p.data, 'likes'));
+  const comments = periods.map(p => sumKey(p.data, 'comments'));
+
+  C.trendView   = mkViewChart('cvTrendView',     labels, views);
+  C.trendEngage = mkEngageChart('cvTrendEngage', labels, likes, comments);
+}
+
+// ─────────────────────────────────
+// Render: article table
+// ─────────────────────────────────
+function renderTable() {
+  const periods = getPeriods(activePeriod);
+  const latest  = periods[periods.length - 1];
+  const sorted  = [...latest.data].sort((a,b) => b.views - a.views).slice(0, 10);
+
+  document.getElementById('tableTitle').textContent =
+    `記事別パフォーマンス（${activePeriod === 'weekly' ? '最新週' : '最新4週'}・ビュー数順 TOP10）`;
+
+  document.getElementById('tableBody').innerHTML = sorted.map((row, i) => {
+    const rc = i===0 ? 'rank-1' : i===1 ? 'rank-2' : i===2 ? 'rank-3' : '';
+    return `<tr>
+      <td><span class="rank-badge ${rc}">${i+1}</span></td>
+      <td>
+        <div class="art-title" title="${esc(row.title)}">${esc(row.title)}</div>
+        <a class="art-link" href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">noteで開く →</a>
+      </td>
+      <td class="r c-views">${row.views.toLocaleString()}</td>
+      <td class="r c-likes">${row.likes.toLocaleString()}</td>
+      <td class="r c-comments">${row.comments.toLocaleString()}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ─────────────────────────────────
+// Render: article section
+// ─────────────────────────────────
+function renderArticleSection() {
+  const sec = document.getElementById('articleSection');
+  if (weeks.length < 2) { sec.style.display = 'none'; killCharts(['artView','artEngage']); return; }
+
+  const arts = getAllArticlesSorted();
+  if (!arts.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+
+  const sel = document.getElementById('artSelect');
+  const prevUrl = selectedArtUrl && arts.find(a => a.url === selectedArtUrl)
+    ? selectedArtUrl : arts[0].url;
+  sel.innerHTML = arts.map(a =>
+    `<option value="${esc(a.url)}" ${a.url === prevUrl ? 'selected' : ''}>${esc(a.title)}</option>`
+  ).join('');
+  selectedArtUrl = prevUrl;
+
+  document.querySelectorAll('.art-period-tab').forEach(b =>
+    b.classList.toggle('active', b.dataset.artPeriod === activeArtPeriod));
+
+  renderArticleCharts();
+}
+
+// ─────────────────────────────────
+// Render: article charts
+// ─────────────────────────────────
+function renderArticleCharts() {
+  const url  = selectedArtUrl;
+  const area = document.getElementById('artChartsArea');
+  killCharts(['artView','artEngage']);
+
+  if (!url) { area.innerHTML = ''; return; }
+
+  const points = getArticlePoints(url, activeArtPeriod);
+
+  if (points.length < 2) {
+    area.innerHTML = nudge(
+      activeArtPeriod === 'weekly'
+        ? 'もう1週分アップロードするとグラフが表示されます'
+        : '2ヶ月分（合計5週以上）のデータがあると月次グラフが表示されます'
+    );
+    return;
+  }
+
+  area.innerHTML = chartsHtml('cvArtView', 'cvArtEngage');
+
+  const labels   = points.map(p => p.label);
+  const views    = points.map(p => p.views);
+  const likes    = points.map(p => p.likes);
+  const comments = points.map(p => p.comments);
+
+  C.artView   = mkViewChart('cvArtView',     labels, views);
+  C.artEngage = mkEngageChart('cvArtEngage', labels, likes, comments);
+}
+
+// ─────────────────────────────────
+// Events
+// ─────────────────────────────────
+
+// Period tabs (週次/月次)
+document.querySelectorAll('.period-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activePeriod = btn.dataset.period;
+    document.querySelectorAll('.period-tab').forEach(b =>
+      b.classList.toggle('active', b.dataset.period === activePeriod));
+    renderMetrics();
+    renderTrendCharts();
+    renderTable();
+  });
+});
+
+// Article sub-period tabs
+document.querySelectorAll('.art-period-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeArtPeriod = btn.dataset.artPeriod;
+    document.querySelectorAll('.art-period-tab').forEach(b =>
+      b.classList.toggle('active', b.dataset.artPeriod === activeArtPeriod));
+    renderArticleCharts();
+  });
+});
+
+// Article selector
+document.getElementById('artSelect').addEventListener('change', e => {
+  selectedArtUrl = e.target.value;
+  renderArticleCharts();
+});
+
+// Upload
+const zone  = document.getElementById('uploadZone');
+const input = document.getElementById('fileInput');
+zone.addEventListener('click',   ()  => input.click());
+zone.addEventListener('keydown', e   => { if (e.key==='Enter'||e.key===' ') input.click(); });
+input.addEventListener('change', e   => { ingestFiles(Array.from(e.target.files)); input.value = ''; });
+zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('drag-over');
+  ingestFiles(Array.from(e.dataTransfer.files));
+});
+
+// Week tag removal (event delegation)
+document.getElementById('weeksWrap').addEventListener('click', e => {
+  const btn = e.target.closest('.x-btn');
+  if (btn) deleteWeek(btn.dataset.fn);
+});
+
+// Dark mode change → rebuild all visible charts
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (!weeks.length) return;
+  renderTrendCharts();
+  if (document.getElementById('articleSection').style.display !== 'none') renderArticleCharts();
+});
+
+// Boot
+renderAll();
+</script>
+</body>
+</html>
